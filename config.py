@@ -28,6 +28,7 @@ API_HASH = get_required_env("API_HASH")
 # Optional settings
 SESSION_NAME = os.getenv("SESSION_NAME", "monitor_userbot")
 LOG_CHANNEL = os.getenv("LOG_CHANNEL", "me")  # "me" = Saved Messages
+BOT_TOKEN = os.getenv("BOT_TOKEN")
 
 # Database path
 DB_PATH = os.getenv("DB_PATH", "monitor.db")

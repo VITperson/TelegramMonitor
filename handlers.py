@@ -175,48 +175,15 @@ def register_handlers(app: Client) -> None:
 • `/add_keyword <word>` - Add a keyword to track
 • `/remove_keyword <word>` - Remove a keyword
 • `/list` - Show all monitored chats and keywords
+• `/id` - Show current chat ID (for notifications)
 • `/help` - Show this help message
 
 **How it works:**
-Send commands in Saved Messages. When a message containing any keyword appears in a monitored chat, it will be forwarded here.
+Send commands in Saved Messages. When a message containing any keyword appears in a monitored chat, it will be forwarded here (or to your log channel).
         """
         await message.reply(help_text.strip())
     
-    
-    # Message monitoring handler
-    @app.on_message(filters.group | filters.channel)
-    async def handle_incoming_message(client: Client, message: Message):
-        """Monitor messages in groups/channels for keywords."""
-        # Check if this chat is being monitored
-        monitored_chat_ids = db.get_chat_ids()
-        if message.chat.id not in monitored_chat_ids:
-            return
-        
-        # Get message text (handle None)
-        text = message.text or message.caption or ""
-        if not text:
-            return
-        
-        # Check for keyword matches (case-insensitive)
-        keywords = db.get_keywords()
-        text_lower = text.lower()
-        
-        matched_keywords = [kw for kw in keywords if kw in text_lower]
-        
-        if matched_keywords:
-            # Forward the message
-            try:
-                await message.forward(LOG_CHANNEL)
-                
-                # Also send a notification with context
-                chat_title = message.chat.title or "Unknown"
-                notification = (
-                    f"🔔 **Keyword Match Found!**\n\n"
-                    f"**Chat:** {chat_title}\n"
-                    f"**Keywords:** {', '.join(matched_keywords)}\n"
-                    f"**Link:** {message.link or 'N/A'}"
-                )
-                await client.send_message(LOG_CHANNEL, notification)
-                
-            except Exception as e:
-                print(f"Error forwarding message: {e}")
+    @app.on_message(filters.command("id") & filters.me)
+    async def handle_id(client: Client, message: Message):
+        """Show the current chat ID."""
+        await message.reply(f"📍 Current chat ID: `{message.chat.id}`")

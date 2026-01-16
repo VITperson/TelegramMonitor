@@ -1,131 +1,51 @@
 # Telegram Monitor Userbot
 
-A Telegram userbot that monitors specified groups and channels for user-defined keywords. When a match is found, the message is forwarded to your Saved Messages (or a custom log channel).
+Мощный инструмент для мониторинга Telegram-групп и каналов по ключевым словам. Использует комбинацию **Userbot** (для чтения сообщений из любых групп, где вы состоите) и **Bot Assistant** (для мгновенных уведомлений со звуком).
 
-## Features
+## 🚀 Возможности
+- **Polling мониторинг**: Обходит ограничения Telegram на доставку сообщений в супергруппах.
+- **Двойная архитектура**: Читает от вашего имени, уведомляет через отдельного бота (чтобы всегда приходили пуши).
+- **SQLite БД**: Сохраняет список чатов и ключевых слов между перезапусками.
+- **Управление через чат**: Добавляйте группы и слова прямо в Telegram.
 
-- **Monitor multiple groups/channels** - Add public or private chats you're a member of
-- **Keyword tracking** - Case-insensitive keyword matching
-- **Instant notifications** - Messages are forwarded with context
-- **Persistent storage** - Settings saved in SQLite database
-- **Easy control** - Manage everything via chat commands
+## 🛠 Установка
 
-## Prerequisites
-
-- Python 3.9+
-- A Telegram account
-- Telegram API credentials (API_ID and API_HASH)
-
-## Getting API Credentials
-
-1. Go to [https://my.telegram.org](https://my.telegram.org)
-2. Log in with your phone number
-3. Click on **API Development Tools**
-4. Create a new application (any name/short name works)
-5. Copy your `api_id` and `api_hash`
-
-## Installation
-
-1. **Clone or download this project:**
+1. **Клонируйте репозиторий**:
    ```bash
+   git clone https://github.com/ВашЮзернейм/TelegramMonitor.git
    cd TelegramMonitor
    ```
 
-2. **Create a virtual environment (recommended):**
+2. **Настройте окружение**:
    ```bash
    python -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
-
-3. **Install dependencies:**
-   ```bash
+   source venv/bin/activate  # для Windows: venv\Scripts\activate
    pip install -r requirements.txt
    ```
 
-4. **Configure environment:**
-   ```bash
-   cp .env.example .env
-   ```
-   Edit `.env` and add your API_ID and API_HASH:
-   ```
-   API_ID=your_api_id
-   API_HASH=your_api_hash
-   ```
-
-## Usage
-
-1. **Start the bot:**
-   ```bash
-   python main.py
+3. **Создайте файл `.env`**:
+   Скопируйте пример и вставьте свои данные:
+   ```env
+   API_ID=1234567               # Получить на my.telegram.org
+   API_HASH=abcdef123456...     # Получить на my.telegram.org
+   BOT_TOKEN=123456:ABC-DEF...  # Получить у @BotFather
+   LOG_CHANNEL=me               # ID вашего канала или 'me' для Избранного
    ```
 
-2. **First run:** You'll be asked to enter your phone number and verification code.
+## 🤖 Настройка
 
-3. **Control the bot:** Open your Telegram **Saved Messages** and send commands:
+1. **Получите API ключи**: Перейдите на [my.telegram.org](https://my.telegram.org), создайте приложение и скопируйте `API_ID` и `API_HASH`.
+2. **Создайте бота-уведомителя**: Зайдите в [@BotFather](https://t.me/BotFather), создайте нового бота и скопируйте его токен в `BOT_TOKEN`.
+3. **Настройте место получения уведомлений**:
+   - Если хотите получать сообщения в личку: напишите `/start` своему новому боту и укажите свой числовой ID в `LOG_CHANNEL`.
+   - Если хотите получать сообщения в канал: создайте канал, добавьте туда бота как администратора и укажите ID канала (начинается с `-100`) в `LOG_CHANNEL`.
+   - *Лайфхак*: Чтобы узнать ID любого чата, отправьте в него команду `/id` (бот должен быть там участником).
 
-## Commands
+## ⌨️ Команды (в "Избранное")
+- `/add_group <ссылка>` — начать слежку за группой.
+- `/add_keyword <слово>` — добавить слово (можно через запятую).
+- `/list` — список всех настроек.
+- `/id` — узнать ID текущего чата для `LOG_CHANNEL`.
 
-| Command | Description |
-|---------|-------------|
-| `/add_group <link_or_id>` | Start monitoring a group/channel |
-| `/remove_group <link_or_id>` | Stop monitoring a group/channel |
-| `/add_keyword <word>` | Add a keyword to track |
-| `/remove_keyword <word>` | Remove a keyword |
-| `/list` | Show all monitored chats and keywords |
-| `/help` | Show help message |
-
-## Examples
-
-```
-/add_group @telegram
-/add_group https://t.me/some_channel
-/add_group -1001234567890
-
-/add_keyword bitcoin
-/add_keyword breaking news
-
-/list
-```
-
-## Configuration Options
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `API_ID` | Yes | - | Telegram API ID |
-| `API_HASH` | Yes | - | Telegram API Hash |
-| `SESSION_NAME` | No | `monitor_userbot` | Session file name |
-| `LOG_CHANNEL` | No | `me` | Where to forward matches (`me` = Saved Messages) |
-| `DB_PATH` | No | `monitor.db` | SQLite database path |
-
-## File Structure
-
-```
-TelegramMonitor/
-├── main.py          # Entry point
-├── config.py        # Configuration loader
-├── database.py      # SQLite database layer
-├── handlers.py      # Command & message handlers
-├── requirements.txt # Dependencies
-├── .env.example     # Example configuration
-├── .env             # Your configuration (gitignored)
-└── README.md        # This file
-```
-
-## Notes
-
-- The bot only responds to commands sent by yourself in private (Saved Messages)
-- Keywords are case-insensitive
-- You must be a member of private groups/channels to monitor them
-- The session file (`*.session`) contains your login - keep it secure
-
-## Troubleshooting
-
-**"Cannot access this channel"** - Make sure you've joined the group/channel
-
-**"Invalid username"** - Check the spelling, or use the numeric chat ID
-
-**No matches forwarded** - Use `/list` to verify your settings
-
-## License
-
-MIT License
+## ⚙️ Технические детали
+Бот проверяет новые сообщения каждые 15 секунд (интервал настраивается в `main.py`). Это позволяет гарантированно видеть все сообщения даже в очень активных группах без риска блокировки аккаунта.
