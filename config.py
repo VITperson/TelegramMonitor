@@ -36,6 +36,9 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 ALERT_USER_ID = os.getenv("ALERT_USER_ID")  # e.g. 323515998
 ALERTS_ENABLED = os.getenv("ALERTS_ENABLED", "1").strip().lower() not in ("0", "false", "no")
 
+# Optional: send owner alerts via the Nimbus bot (so messages arrive in this chat)
+NIMBUS_BOT_TOKEN = os.getenv("NIMBUS_BOT_TOKEN")
+
 # Control chat for commands (so multiple monitors don't react to the same /add_group, etc.)
 # If set, commands will be accepted ONLY in this chat id.
 CONTROL_CHAT_ID = os.getenv("CONTROL_CHAT_ID")  # e.g. -1001234567890

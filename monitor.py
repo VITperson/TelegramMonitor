@@ -8,12 +8,14 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
+import requests
+
 from pyrogram import Client
 from pyrogram.types import Message
 from pyrogram.errors import PeerIdInvalid
 
 import database as db
-from config import LOG_CHANNEL, BOT_TOKEN, ALERT_USER_ID, ALERTS_ENABLED
+from config import LOG_CHANNEL, BOT_TOKEN, ALERT_USER_ID, ALERTS_ENABLED, NIMBUS_BOT_TOKEN
 
 
 def _has_any(text: str, terms: list[str]) -> bool:
@@ -321,7 +323,22 @@ class MessageMonitor:
             print(f"⚠️ ALERT_USER_ID is not an int: {ALERT_USER_ID}")
             return
 
-        # Prefer bot DM (pushes), fall back to userbot DM.
+        # 1) Best: send via Nimbus bot token so it lands in this chat.
+        if NIMBUS_BOT_TOKEN:
+            try:
+                r = requests.post(
+                    f"https://api.telegram.org/bot{NIMBUS_BOT_TOKEN}/sendMessage",
+                    json={"chat_id": target, "text": msg},
+                    timeout=10,
+                )
+                if r.ok and r.json().get("ok"):
+                    print("   ✅ Owner alert sent via Nimbus bot API")
+                    return
+                print(f"   ⚠️ Nimbus bot API send failed: {r.status_code} {r.text[:200]}")
+            except Exception as e:
+                print(f"   ⚠️ Nimbus bot API error: {e}")
+
+        # 2) Next: notification bot (pushes), if it can DM you.
         if self.bot_client:
             try:
                 await self.bot_client.send_message(target, msg)
@@ -330,6 +347,7 @@ class MessageMonitor:
             except Exception as e:
                 print(f"   ⚠️ Owner alert via Bot failed: {e}")
 
+        # 3) Last resort: userbot DM.
         try:
             await self.client.send_message(target, msg)
             print("   ✅ Owner alert sent via Userbot")
