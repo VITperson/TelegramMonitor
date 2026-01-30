@@ -4,14 +4,92 @@ Periodically checks monitored chats for new messages with keywords.
 """
 
 import asyncio
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
 from pyrogram import Client
 from pyrogram.types import Message
+from pyrogram.errors import PeerIdInvalid
 
 import database as db
-from config import LOG_CHANNEL, BOT_TOKEN
+from config import LOG_CHANNEL, BOT_TOKEN, ALERT_USER_ID, ALERTS_ENABLED
+
+
+def _has_any(text: str, terms: list[str]) -> bool:
+    return any(t in text for t in terms)
+
+
+def _infer_time_phrase(text_lower: str) -> str | None:
+    """Best-effort time extraction for a human-ish summary."""
+    # Explicit times like 14:00 / 14.00 / 14-00
+    m = re.search(r"\b([01]?\d|2[0-3])[:.\-]([0-5]\d)\b", text_lower)
+    if m:
+        return f"в {m.group(1)}:{m.group(2)}"
+
+    # Ranges like 14:00-18:00
+    m = re.search(r"\b([01]?\d|2[0-3])[:.\-]([0-5]\d)\s*[–-]\s*([01]?\d|2[0-3])[:.\-]([0-5]\d)\b", text_lower)
+    if m:
+        return f"с {m.group(1)}:{m.group(2)} до {m.group(3)}:{m.group(4)}"
+
+    if "после обеда" in text_lower:
+        return "после обеда"
+    if "утром" in text_lower:
+        return "утром"
+    if "днем" in text_lower or "днём" in text_lower:
+        return "днём"
+    if "вечером" in text_lower:
+        return "вечером"
+    if "ночью" in text_lower:
+        return "ночью"
+
+    if "сегодня" in text_lower:
+        return "сегодня"
+    if "завтра" in text_lower:
+        return "завтра"
+    if "послезавтра" in text_lower:
+        return "послезавтра"
+
+    return None
+
+
+def _is_takaishvili_outage(text_lower: str) -> bool:
+    """Heuristic filter: does this look like a power-outage notice for Takaishvili."""
+    # Location markers
+    loc_terms = [
+        "такаишвили",
+        "takaishvili",
+        "ტაკაიშვილი",
+        "ტაკაიშვილის",
+    ]
+
+    # Outage markers
+    outage_terms = [
+        "отключение",
+        "без света",
+        "без электричества",
+        "электричество",
+        "электроэнерг",
+        "свет",
+        "авария",
+        "плановое",
+        "deni",
+        "გათიშვა",
+        "ელექტრო",
+    ]
+
+    if not _has_any(text_lower, loc_terms):
+        return False
+
+    # Require at least one outage marker
+    if not _has_any(text_lower, outage_terms):
+        return False
+
+    # Try to avoid false positives like "светофор" etc.
+    if "светофор" in text_lower:
+        return False
+
+    return True
 
 
 class MessageMonitor:
@@ -57,6 +135,12 @@ class MessageMonitor:
         if self.bot_client:
             await self.bot_client.start()
             print("🤖 Notification bot assistant started")
+
+            # Try to pre-cache the log channel for the bot to avoid PEER_ID_INVALID
+            try:
+                await self.bot_client.get_chat(LOG_CHANNEL)
+            except Exception as e:
+                print(f"⚠️ Bot could not access LOG_CHANNEL yet ({LOG_CHANNEL}): {e}")
         
         # Initialize last message IDs for all monitored chats
         await self._initialize_last_message_ids()
@@ -184,11 +268,70 @@ class MessageMonitor:
                 f"**Message:**\n{text}"
             )
             
-            # Send notification via bot if available, otherwise via userbot
-            target_client = self.bot_client if self.bot_client else self.client
-            await target_client.send_message(LOG_CHANNEL, notification)
-            
-            print(f"   ✅ Notification sent via {'Bot' if self.bot_client else 'Userbot'}")
+            # Prefer bot for notifications (cleaner), but fall back to userbot
+            # if the bot isn't "met" with the peer yet.
+            sent_to_log = False
+            if self.bot_client:
+                try:
+                    await self.bot_client.send_message(LOG_CHANNEL, notification)
+                    print("   ✅ Notification sent via Bot")
+                    sent_to_log = True
+                except PeerIdInvalid as e:
+                    print(f"   ⚠️ Bot cannot reach LOG_CHANNEL yet (PeerIdInvalid): {e} — falling back to userbot")
+                except Exception as e:
+                    print(f"   ⚠️ Bot send failed: {e} — falling back to userbot")
+
+            if not sent_to_log:
+                await self.client.send_message(LOG_CHANNEL, notification)
+                print("   ✅ Notification sent via Userbot")
+
+            # Second-stage: DM the owner only if the message looks like a real
+            # Takaishvili power outage notice.
+            await self._maybe_send_owner_alert(text)
             
         except Exception as e:
             print(f"   ❌ Error sending notification: {e}")
+
+    async def _maybe_send_owner_alert(self, text: str) -> None:
+        """Second-stage filter: decide whether to DM the owner about this alert."""
+        if not ALERTS_ENABLED:
+            return
+        if not ALERT_USER_ID:
+            return
+
+        text_lower = text.lower()
+
+        if not _is_takaishvili_outage(text_lower):
+            return
+
+        when = _infer_time_phrase(text_lower)
+        when_part = f" {when}" if when else ""
+
+        msg = (
+            "⚡️ Пришло сообщение и вероятно скоро отключат свет на Такаишвили."
+            f"{when_part}."
+            "\n\n"
+            "Источник (фрагмент):\n"
+            f"{text[:900]}"
+        )
+
+        try:
+            target = int(ALERT_USER_ID)
+        except Exception:
+            print(f"⚠️ ALERT_USER_ID is not an int: {ALERT_USER_ID}")
+            return
+
+        # Prefer bot DM (pushes), fall back to userbot DM.
+        if self.bot_client:
+            try:
+                await self.bot_client.send_message(target, msg)
+                print("   ✅ Owner alert sent via Bot")
+                return
+            except Exception as e:
+                print(f"   ⚠️ Owner alert via Bot failed: {e}")
+
+        try:
+            await self.client.send_message(target, msg)
+            print("   ✅ Owner alert sent via Userbot")
+        except Exception as e:
+            print(f"   ❌ Owner alert via Userbot failed: {e}")

@@ -14,92 +14,148 @@ from pyrogram.errors import (
 )
 
 import database as db
-from config import LOG_CHANNEL
+from config import LOG_CHANNEL, CONTROL_CHAT_ID
+
+
+def _control_filter():
+    """Build a filter so this instance listens only in a dedicated control chat.
+
+    NOTE: control chat may be a private chat *or a group*. So we must not require
+    filters.private.
+    """
+    if CONTROL_CHAT_ID:
+        try:
+            return filters.me & filters.chat(int(CONTROL_CHAT_ID))
+        except Exception:
+            # If misconfigured, fall back to default behavior.
+            return filters.me
+
+    # Default legacy behavior: accept commands from yourself in private (Saved Messages)
+    return filters.me & filters.private
 
 
 def register_handlers(app: Client) -> None:
     """Register all handlers with the Pyrogram client."""
-    
-    # Command handlers - only respond to commands from yourself (Saved Messages)
-    @app.on_message(filters.command("add_group") & filters.me & filters.private)
+
+    CONTROL = _control_filter()
+
+    # Command handlers - only respond to commands from yourself in the control chat
+    @app.on_message(filters.command("add_group") & CONTROL)
     async def handle_add_group(client: Client, message: Message):
-        """Add a group/channel to the monitored list."""
+        """Add one or more groups/channels to the monitored list.
+
+        Supports:
+          /add_group <chat1> <chat2> ...
+        where each chat can be a link, @username, or numeric id.
+        """
         if len(message.command) < 2:
-            await message.reply("⚠️ Usage: `/add_group <link_or_username_or_id>`")
+            await message.reply("⚠️ Usage: `/add_group <link_or_username_or_id> [more...]`")
             return
-        
-        chat_input = message.command[1]
-        
-        try:
-            # Resolve the chat
-            chat = await client.get_chat(chat_input)
-            chat_id = chat.id
-            chat_title = chat.title or chat.first_name or str(chat_id)
-            
-            if db.add_chat(chat_id, chat_title):
-                await message.reply(
-                    f"✅ Added **{chat_title}** (`{chat_id}`) to monitoring list."
-                )
-            else:
-                await message.reply(
-                    f"ℹ️ **{chat_title}** is already being monitored."
-                )
-        except (ChannelInvalid, ChannelPrivate):
-            await message.reply("❌ Cannot access this channel. Make sure you are a member.")
-        except (UsernameNotOccupied, UsernameInvalid):
-            await message.reply("❌ Invalid username or link.")
-        except PeerIdInvalid:
-            await message.reply("❌ Invalid chat ID.")
-        except Exception as e:
-            await message.reply(f"❌ Error: {e}")
+
+        inputs = message.command[1:]
+        added = []
+        already = []
+        failed = []
+
+        for chat_input in inputs:
+            try:
+                chat = await client.get_chat(chat_input)
+                chat_id = chat.id
+                chat_title = chat.title or chat.first_name or str(chat_id)
+
+                if db.add_chat(chat_id, chat_title):
+                    added.append(f"{chat_title} (`{chat_id}`)")
+                else:
+                    already.append(f"{chat_title} (`{chat_id}`)")
+            except (ChannelInvalid, ChannelPrivate):
+                failed.append(f"{chat_input}: no access (join first)")
+            except (UsernameNotOccupied, UsernameInvalid):
+                failed.append(f"{chat_input}: invalid")
+            except PeerIdInvalid:
+                failed.append(f"{chat_input}: invalid id")
+            except Exception as e:
+                failed.append(f"{chat_input}: {e}")
+
+        parts = []
+        if added:
+            parts.append("✅ Added:\n" + "\n".join(["  • " + x for x in added]))
+        if already:
+            parts.append("ℹ️ Already monitored:\n" + "\n".join(["  • " + x for x in already]))
+        if failed:
+            parts.append("❌ Failed:\n" + "\n".join(["  • " + x for x in failed]))
+
+        await message.reply("\n\n".join(parts) if parts else "ℹ️ Nothing to do")
     
     
-    @app.on_message(filters.command("remove_group") & filters.me & filters.private)
+    @app.on_message(filters.command("remove_group") & CONTROL)
     async def handle_remove_group(client: Client, message: Message):
         """Remove a group/channel from the monitored list."""
         if len(message.command) < 2:
-            await message.reply("⚠️ Usage: `/remove_group <link_or_username_or_id>`")
+            await message.reply("⚠️ Usage: `/remove_group <link_or_username_or_id> [more...]`")
             return
-        
-        chat_input = message.command[1]
-        
-        try:
-            # Resolve the chat
-            chat = await client.get_chat(chat_input)
-            chat_id = chat.id
-            chat_title = chat.title or chat.first_name or str(chat_id)
-            
-            if db.remove_chat(chat_id):
-                await message.reply(
-                    f"✅ Removed **{chat_title}** from monitoring list."
-                )
-            else:
-                await message.reply(
-                    f"ℹ️ **{chat_title}** was not in the monitoring list."
-                )
-        except Exception as e:
-            # If we can't resolve, try using the input directly as an ID
+
+        inputs = message.command[1:]
+        removed = []
+        not_found = []
+        failed = []
+
+        for chat_input in inputs:
             try:
-                chat_id = int(chat_input)
+                # Resolve the chat
+                chat = await client.get_chat(chat_input)
+                chat_id = chat.id
+                chat_title = chat.title or chat.first_name or str(chat_id)
+
                 if db.remove_chat(chat_id):
-                    await message.reply(f"✅ Removed chat `{chat_id}` from monitoring list.")
+                    removed.append(f"{chat_title} (`{chat_id}`)")
                 else:
-                    await message.reply(f"ℹ️ Chat `{chat_id}` was not in the monitoring list.")
-            except ValueError:
-                await message.reply(f"❌ Error: {e}")
+                    not_found.append(f"{chat_title} (`{chat_id}`)")
+            except Exception:
+                # If we can't resolve, try using the input directly as an ID
+                try:
+                    chat_id = int(chat_input)
+                    if db.remove_chat(chat_id):
+                        removed.append(f"`{chat_id}`")
+                    else:
+                        not_found.append(f"`{chat_id}`")
+                except Exception as e:
+                    failed.append(f"{chat_input}: {e}")
+
+        parts = []
+        if removed:
+            parts.append("✅ Removed:\n" + "\n".join(["  • " + x for x in removed]))
+        if not_found:
+            parts.append("ℹ️ Not in list:\n" + "\n".join(["  • " + x for x in not_found]))
+        if failed:
+            parts.append("❌ Failed:\n" + "\n".join(["  • " + x for x in failed]))
+
+        await message.reply("\n\n".join(parts) if parts else "ℹ️ Nothing to do")
     
     
-    @app.on_message(filters.command("add_keyword") & filters.me & filters.private)
+    @app.on_message(filters.command("add_keyword") & CONTROL)
     async def handle_add_keyword(client: Client, message: Message):
-        """Add one or more keywords to track (comma-separated)."""
+        """Add one or more keywords to track.
+
+        Supports:
+          /add_keyword word1 word2 word3
+          /add_keyword word1, word2, word3
+        """
         if len(message.command) < 2:
-            await message.reply("⚠️ Usage: `/add_keyword <word>` or `/add_keyword word1, word2, word3`")
+            await message.reply("⚠️ Usage: `/add_keyword <word> [more...]` (spaces or commas)")
             return
-        
-        # Join all parts after command and split by comma
-        raw_input = " ".join(message.command[1:])
-        keywords = [kw.strip().lower() for kw in raw_input.split(",") if kw.strip()]
-        
+
+        raw_input = " ".join(message.command[1:]).strip()
+
+        # Accept both commas and spaces.
+        parts = []
+        for chunk in raw_input.split(","):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            parts.extend([p for p in chunk.split() if p])
+
+        keywords = [kw.strip().lower() for kw in parts if kw.strip()]
+
         if not keywords:
             await message.reply("⚠️ No valid keywords provided.")
             return
@@ -122,7 +178,7 @@ def register_handlers(app: Client) -> None:
         await message.reply(response.strip())
     
     
-    @app.on_message(filters.command("remove_keyword") & filters.me & filters.private)
+    @app.on_message(filters.command("remove_keyword") & CONTROL)
     async def handle_remove_keyword(client: Client, message: Message):
         """Remove a keyword from tracking."""
         if len(message.command) < 2:
@@ -137,7 +193,7 @@ def register_handlers(app: Client) -> None:
             await message.reply(f"ℹ️ Keyword **{keyword}** was not in the list.")
     
     
-    @app.on_message(filters.command("list") & filters.me & filters.private)
+    @app.on_message(filters.command("list") & CONTROL)
     async def handle_list(client: Client, message: Message):
         """Show all monitored groups and keywords."""
         chats = db.get_chats()
@@ -163,7 +219,7 @@ def register_handlers(app: Client) -> None:
         await message.reply(response)
     
     
-    @app.on_message(filters.command("help") & filters.me & filters.private)
+    @app.on_message(filters.command("help") & CONTROL)
     async def handle_help(client: Client, message: Message):
         """Show help message."""
         help_text = """
@@ -183,7 +239,7 @@ Send commands in Saved Messages. When a message containing any keyword appears i
         """
         await message.reply(help_text.strip())
     
-    @app.on_message(filters.command("id") & filters.me)
+    @app.on_message(filters.command("id") & CONTROL)
     async def handle_id(client: Client, message: Message):
         """Show the current chat ID."""
         await message.reply(f"📍 Current chat ID: `{message.chat.id}`")

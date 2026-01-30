@@ -1,0 +1,27 @@
+[Unit]
+Description=TelegramMonitor (Pyrogram userbot) for Vetka
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ubuntu/clawd/TelegramMonitor
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/clawd/TelegramMonitor/venv/bin/python /home/ubuntu/clawd/TelegramMonitor/main.py
+Restart=always
+RestartSec=5
+
+# Hardening (light)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+# Needs access to /home/ubuntu (WorkingDirectory + venv)
+ProtectHome=false
+ReadWritePaths=/home/ubuntu/clawd/TelegramMonitor
+
+# Run as the ubuntu user (owns the sessions/db)
+User=ubuntu
+Group=ubuntu
+
+[Install]
+WantedBy=default.target

@@ -30,5 +30,15 @@ SESSION_NAME = os.getenv("SESSION_NAME", "monitor_userbot")
 LOG_CHANNEL = os.getenv("LOG_CHANNEL", "me")  # "me" = Saved Messages
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 
+# Optional: personal alert routing (second-stage filter)
+# If set, the monitor can DM you (by user id) when a message in LOG_CHANNEL
+# looks like a real power-outage notice for the target location.
+ALERT_USER_ID = os.getenv("ALERT_USER_ID")  # e.g. 323515998
+ALERTS_ENABLED = os.getenv("ALERTS_ENABLED", "1").strip().lower() not in ("0", "false", "no")
+
+# Control chat for commands (so multiple monitors don't react to the same /add_group, etc.)
+# If set, commands will be accepted ONLY in this chat id.
+CONTROL_CHAT_ID = os.getenv("CONTROL_CHAT_ID")  # e.g. -1001234567890
+
 # Database path
 DB_PATH = os.getenv("DB_PATH", "monitor.db")
