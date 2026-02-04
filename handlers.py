@@ -180,17 +180,48 @@ def register_handlers(app: Client) -> None:
     
     @app.on_message(filters.command("remove_keyword") & CONTROL)
     async def handle_remove_keyword(client: Client, message: Message):
-        """Remove a keyword from tracking."""
+        """Remove one or more keywords from tracking.
+
+        Supports:
+          /remove_keyword word1
+          /remove_keyword word1 word2 word3
+          /remove_keyword word1, word2, word3
+        """
         if len(message.command) < 2:
-            await message.reply("⚠️ Usage: `/remove_keyword <word>`")
+            await message.reply("⚠️ Usage: `/remove_keyword <word> [more...]` (spaces or commas)")
             return
-        
-        keyword = " ".join(message.command[1:]).lower().strip()
-        
-        if db.remove_keyword(keyword):
-            await message.reply(f"✅ Removed keyword: **{keyword}**")
-        else:
-            await message.reply(f"ℹ️ Keyword **{keyword}** was not in the list.")
+
+        raw_input = " ".join(message.command[1:]).strip()
+
+        parts = []
+        for chunk in raw_input.split(","):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            parts.extend([p for p in chunk.split() if p])
+
+        keywords = [kw.strip().lower() for kw in parts if kw.strip()]
+
+        if not keywords:
+            await message.reply("⚠️ No valid keywords provided.")
+            return
+
+        removed = []
+        not_found = []
+
+        for keyword in keywords:
+            if db.remove_keyword(keyword):
+                removed.append(keyword)
+            else:
+                not_found.append(keyword)
+
+        resp_parts = []
+        if removed:
+            resp_parts.append(f"✅ Removed: **{', '.join(removed)}**")
+        if not_found:
+            resp_parts.append(f"ℹ️ Not in list: {', '.join(not_found)}")
+
+        await message.reply("\n".join(resp_parts).strip() or "ℹ️ Nothing to do")
     
     
     @app.on_message(filters.command("list") & CONTROL)
@@ -228,8 +259,8 @@ def register_handlers(app: Client) -> None:
 **Commands:**
 • `/add_group <link_or_id>` - Start monitoring a chat
 • `/remove_group <link_or_id>` - Stop monitoring a chat
-• `/add_keyword <word>` - Add a keyword to track
-• `/remove_keyword <word>` - Remove a keyword
+• `/add_keyword <word> [more...]` - Add keyword(s) (spaces or commas)
+• `/remove_keyword <word> [more...]` - Remove keyword(s) (spaces or commas)
 • `/list` - Show all monitored chats and keywords
 • `/id` - Show current chat ID (for notifications)
 • `/help` - Show this help message
